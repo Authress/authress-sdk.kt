@@ -2,6 +2,8 @@ package io.authress.client
 
 import java.util.Base64
 import org.json.JSONObject
+import java.net.URLEncoder
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import com.nimbusds.jose.crypto.Ed25519Verifier
@@ -17,31 +19,13 @@ import io.authress.client.models.*
  */
 class TokenVerificationException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
 
-internal data class CanonicalIssuer(val url: String, val path: String)
-
-private val issuerPattern = Regex("^([a-z][a-z0-9+.-]*://[^/@?#\\\\]+)(/[^?#\\\\]*)?\\z", RegexOption.IGNORE_CASE)
-private val encodedPathSeparatorPattern = Regex("%(2e|2f|5c)", RegexOption.IGNORE_CASE)
-private val serviceClientPathPattern = Regex("^/v\\d/clients/([^/]+)/?$")
 private val authressDomainPattern = Regex("^([a-z0-9-]+)[.][a-z0-9-]+[.]authress[.]io$")
 private val localDomainPattern = Regex("^(localhost|authress\\.localhost\\.localstack\\.cloud:4566$)")
 
-/**
- * The service client check and the JWKS fetch must read the same issuer value, so any issuer that a runtime could normalise differently is rejected.
- */
-internal fun getCanonicalIssuer(issuer: String): CanonicalIssuer? {
-    val issuerMatch = issuerPattern.matchEntire(issuer) ?: return null
-    val path = (issuerMatch.groupValues[2]).removeSuffix("/")
-    val segments = if (path.isEmpty()) emptyList() else path.substring(1).split("/")
-    if (segments.any { it.isEmpty() || it == "." || it == ".." || encodedPathSeparatorPattern.containsMatchIn(it) }) {
-        return null
-    }
-
-    return CanonicalIssuer("${issuerMatch.groupValues[1]}$path", path)
-}
-
 private fun getOrigin(url: String): String? {
     val httpUrl = url.toHttpUrlOrNull() ?: return null
-    return "${httpUrl.scheme}://${httpUrl.host}:${httpUrl.port}"
+    val port = if (httpUrl.port == HttpUrl.defaultPort(httpUrl.scheme)) "" else ":${httpUrl.port}"
+    return "${httpUrl.scheme}://${httpUrl.host}$port"
 }
 
 /**
@@ -96,22 +80,30 @@ public class TokenVerifier internal constructor(val issuer: kotlin.String?, priv
             throw TokenVerificationException("Unauthorized: No KID in token")
         }
 
-        val canonicalIssuer = getCanonicalIssuer(payload.optString("iss"))
-        if (canonicalIssuer == null || getOrigin(canonicalIssuer.url) !in getAllowedIssuerOrigins(configuredIssuer)) {
-            throw TokenVerificationException("Unauthorized: Invalid Issuer")
+        // The issuer must either be exactly the Authress custom domain, or otherwise it must be a service client issuer for that domain.
+        // * Service client tokens must have the sub and the client_id exactly match the clientId in the issuer, and the keys are only ever fetched from that client's jwks.
+        // * The clientId is everything after the /v1/clients/ up until the next path separator, and the jwks url is constructed from it, so that any trailing parts of the issuer are never used.
+        val issuer = payload.optString("iss")
+        val allowedIssuerOrigins = getAllowedIssuerOrigins(configuredIssuer)
+        val topLevelIssuerOrigin = allowedIssuerOrigins.find { issuer == it || issuer == "$it/" }
+        val jwkKeyListBaseUrl = if (topLevelIssuerOrigin != null) {
+            topLevelIssuerOrigin
+        } else {
+            val serviceClientIssuerPrefix = allowedIssuerOrigins.map { "$it/v1/clients/" }.find { issuer.startsWith(it) }
+                ?: throw TokenVerificationException("Unauthorized: Invalid Issuer")
+            val clientId = issuer.substring(serviceClientIssuerPrefix.length).substringBefore('/')
+            if (clientId.isEmpty() || clientId == "." || clientId == ".." || clientId != payload.optString("client_id") || clientId != payload.optString("sub")) {
+                throw TokenVerificationException("Unauthorized: Invalid Sub found for service client token")
+            }
+            "$serviceClientIssuerPrefix${URLEncoder.encode(clientId, Charsets.UTF_8).replace("+", "%20")}"
         }
 
         if (!payload.has("exp") || payload.optLong("exp") * 1000 <= System.currentTimeMillis()) {
             throw TokenVerificationException("Unauthorized: Token is expired")
         }
 
-        val serviceClientId = serviceClientPathPattern.matchEntire(canonicalIssuer.path)?.groupValues?.get(1)
-        if (serviceClientId != null && serviceClientId != payload.optString("sub")) {
-            throw TokenVerificationException("Unauthorized: Invalid Sub found for service client token")
-        }
-
         val request = RequestConfig(RequestMethod.GET, "/.well-known/openid-configuration/jwks", query = mapOf("kid" to listOf(keyId)))
-        val response = ApiClient(canonicalIssuer.url, httpClient).request<Jwks>(request)
+        val response = ApiClient(jwkKeyListBaseUrl, httpClient).request<Jwks>(request)
 
         val jwks = when (response.responseType) {
             ResponseType.Success -> (response as Success<*>).data as Jwks
