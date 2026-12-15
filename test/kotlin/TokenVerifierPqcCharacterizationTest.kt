@@ -1,5 +1,6 @@
 import io.authress.client.TokenVerificationException
 import io.authress.client.TokenVerifier
+import io.authress.client.UnsupportedAlgorithmException
 import org.json.JSONObject
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -10,7 +11,7 @@ import org.junit.jupiter.api.Test
 
 /**
  * Pins the token verification behavior from before any PQC work, using the shared fixtures in fixtures.json.
- * Tests prefixed WillChangeInPhase1 pin behavior that is a defect relative to the PQC spec.
+ * Tests prefixed WillChangeInPhaseN pin behavior that a later phase of the PQC spec changes.
  */
 internal class TokenVerifierPqcCharacterizationTest {
     private val fixtures = JSONObject(
@@ -116,93 +117,105 @@ internal class TokenVerifierPqcCharacterizationTest {
         assertEquals("Unauthorized: Invalid token", outcome.error!!.message)
     }
 
-    private val missingOctetKeyCoordinate = "java.lang.IllegalArgumentException: The Base64 value must not be null"
-    private val ed25519VerifierRequiresEdDSAHeader = "com.nimbusds.jose.JOSEException: Ed25519Verifier requires alg=EdDSA in JWSHeader"
+    private fun assertUnsupported(outcome: Outcome, algorithm: String?, keyType: String) {
+        assertEquals(null, outcome.claims?.toString(), "the token must not be accepted")
+        val error = outcome.error as? UnsupportedAlgorithmException ?: throw AssertionError("expected UnsupportedAlgorithmException but was ${outcome.error}")
+        assertEquals("Unauthorized: Unsupported algorithm '${algorithm ?: "(none)"}' for key type '$keyType'", error.message)
+        assertEquals(algorithm, error.algorithm)
+    }
 
     @Test
-    fun WillChangeInPhase1_validRS512With2048BitKeyCrashesOnTheMissingOctetKeyCoordinateInsteadOfAnUnsupportedAlgorithmError() =
-        assertRejectedAsInvalidToken(runToken("validRS512With2048BitKey"), missingOctetKeyCoordinate)
+    fun validEdDSAIsAcceptedWhenTheMatchingJwkHasNonStringMembers() = assertAccepted(runToken("validEdDSAWithNonStringJwkMembers"))
 
     @Test
-    fun WillChangeInPhase1_validRS512With4096BitKeyCrashesOnTheMissingOctetKeyCoordinateInsteadOfAnUnsupportedAlgorithmError() =
-        assertRejectedAsInvalidToken(runToken("validRS512With4096BitKey"), missingOctetKeyCoordinate)
+    fun headerAlgDifferingFromTheJwkAlgIsRejectedBecauseTheEd25519VerifierRequiresAnEdDSAHeader() =
+        assertRejectedAsInvalidToken(runToken("headerAlgDiffersFromJwkAlg"), "com.nimbusds.jose.JOSEException: Ed25519Verifier requires alg=EdDSA in JWSHeader")
 
     @Test
-    fun WillChangeInPhase1_validRS256With2048BitKeyCrashesOnTheMissingOctetKeyCoordinateInsteadOfAnUnsupportedAlgorithmError() =
-        assertRejectedAsInvalidToken(runToken("validRS256With2048BitKey"), missingOctetKeyCoordinate)
+    fun validES256IsRejectedAsUnsupported() = assertUnsupported(runToken("validES256"), "ES256", "EC")
 
     @Test
-    fun WillChangeInPhase1_validRS512WhenJwkHasNoAlgCrashesOnTheMissingOctetKeyCoordinateInsteadOfAnUnsupportedAlgorithmError() =
-        assertRejectedAsInvalidToken(runToken("validRS512WhenJwkHasNoAlg"), missingOctetKeyCoordinate)
+    fun WillChangeInPhase1_validES384IsRejectedAsUnsupported() = assertUnsupported(runToken("validES384"), "ES384", "EC")
 
     @Test
-    fun WillChangeInPhase1_headerAlgRS256ForAnRS512KeyCrashesOnTheMissingOctetKeyCoordinate() =
-        assertRejectedAsInvalidToken(runToken("headerAlgRS256ForRS512Key"), missingOctetKeyCoordinate)
+    fun WillChangeInPhase1_validES512IsRejectedAsUnsupported() = assertUnsupported(runToken("validES512"), "ES512", "EC")
 
     @Test
-    fun WillChangeInPhase1_validES256IsRejectedByTheEd25519VerifierBecauseTheHeaderAlgIsNotEdDSA() =
-        assertRejectedAsInvalidToken(runToken("validES256"), ed25519VerifierRequiresEdDSAHeader)
+    fun WillChangeInPhase1_validES384WhenJwkHasNoAlgIsRejectedAsUnsupported() = assertUnsupported(runToken("validES384WhenJwkHasNoAlg"), null, "EC")
 
     @Test
-    fun WillChangeInPhase1_headerAlgDifferingFromTheJwkAlgIsRejectedByTheEd25519VerifierBecauseTheHeaderAlgIsNotEdDSA() =
-        assertRejectedAsInvalidToken(runToken("headerAlgDiffersFromJwkAlg"), ed25519VerifierRequiresEdDSAHeader)
+    fun WillChangeInPhase1_validES512WhenJwkHasNoAlgIsRejectedAsUnsupported() = assertUnsupported(runToken("validES512WhenJwkHasNoAlg"), null, "EC")
 
     @Test
-    fun WillChangeInPhase1_validMlDsa44CrashesOnTheMissingOctetKeyCoordinateOfTheAkpKey() =
-        assertRejectedAsInvalidToken(runToken("validMlDsa44"), missingOctetKeyCoordinate)
+    fun WillChangeInPhase2_validRS512With2048BitKeyIsRejectedAsUnsupported() = assertUnsupported(runToken("validRS512With2048BitKey"), "RS512", "RSA")
 
     @Test
-    fun WillChangeInPhase1_validEdDSAIsRejectedWhenTheMatchingJwkHasNonStringMembersBecauseJwksParsingFails() =
-        assertRejectedAsInvalidToken(
-            runToken("validEdDSAWithNonStringJwkMembers"),
-            "com.squareup.moshi.JsonDataException: Expected a string but was BOOLEAN at path \$.keys[0].ext"
-        )
-
-    private val ecCoordinateIsNotAnEd25519PublicKey = "java.lang.IllegalArgumentException: Given public key's length is not 32."
+    fun WillChangeInPhase2_validRS512With4096BitKeyIsRejectedAsUnsupported() = assertUnsupported(runToken("validRS512With4096BitKey"), "RS512", "RSA")
 
     @Test
-    fun WillChangeInPhase1_validES384CrashesBecauseTheP384CoordinateIsReadAsAnEd25519PublicKey() =
-        assertRejectedAsInvalidToken(runToken("validES384"), ecCoordinateIsNotAnEd25519PublicKey)
+    fun WillChangeInPhase2_validRS256With2048BitKeyIsRejectedAsUnsupported() = assertUnsupported(runToken("validRS256With2048BitKey"), "RS256", "RSA")
 
     @Test
-    fun WillChangeInPhase1_validES512CrashesBecauseTheP521CoordinateIsReadAsAnEd25519PublicKey() =
-        assertRejectedAsInvalidToken(runToken("validES512"), ecCoordinateIsNotAnEd25519PublicKey)
+    fun WillChangeInPhase2_validRS512WhenJwkHasNoAlgIsRejectedAsUnsupportedWithTheRsaDefault() = assertUnsupported(runToken("validRS512WhenJwkHasNoAlg"), "RS512", "RSA")
 
     @Test
-    fun WillChangeInPhase1_validES384WhenJwkHasNoAlgCrashesBecauseTheP384CoordinateIsReadAsAnEd25519PublicKey() =
-        assertRejectedAsInvalidToken(runToken("validES384WhenJwkHasNoAlg"), ecCoordinateIsNotAnEd25519PublicKey)
+    fun WillChangeInPhase2_headerAlgRS256ForAnRS512KeyIsRejectedAsUnsupported() = assertUnsupported(runToken("headerAlgRS256ForRS512Key"), "RS512", "RSA")
 
     @Test
-    fun WillChangeInPhase1_validES512WhenJwkHasNoAlgCrashesBecauseTheP521CoordinateIsReadAsAnEd25519PublicKey() =
-        assertRejectedAsInvalidToken(runToken("validES512WhenJwkHasNoAlg"), ecCoordinateIsNotAnEd25519PublicKey)
+    fun WillChangeInPhase2_validRS512With3072BitKeyIsRejectedAsUnsupported() = assertUnsupported(runToken("validRS512With3072BitKey"), "RS512", "RSA")
 
     @Test
-    fun WillChangeInPhase1_validMlDsa65CrashesOnTheMissingOctetKeyCoordinateOfTheAkpKey() =
-        assertRejectedAsInvalidToken(runToken("validMlDsa65"), missingOctetKeyCoordinate)
+    fun WillChangeInPhase2_validRS512With8192BitKeyIsRejectedAsUnsupported() = assertUnsupported(runToken("validRS512With8192BitKey"), "RS512", "RSA")
 
     @Test
-    fun WillChangeInPhase1_validMlDsa87CrashesOnTheMissingOctetKeyCoordinateOfTheAkpKey() =
-        assertRejectedAsInvalidToken(runToken("validMlDsa87"), missingOctetKeyCoordinate)
+    fun WillChangeInPhase2_validRS256With3072BitKeyIsRejectedAsUnsupported() = assertUnsupported(runToken("validRS256With3072BitKey"), "RS256", "RSA")
 
     @Test
-    fun validRS512With1024BitKeyCrashesOnTheMissingOctetKeyCoordinate() =
-        assertRejectedAsInvalidToken(runToken("validRS512With1024BitKey"), missingOctetKeyCoordinate)
+    fun validRS512With1024BitKeyIsRejectedAsUnsupported() = assertUnsupported(runToken("validRS512With1024BitKey"), "RS512", "RSA")
 
     @Test
-    fun WillChangeInPhase1_validRS512With3072BitKeyCrashesOnTheMissingOctetKeyCoordinate() =
-        assertRejectedAsInvalidToken(runToken("validRS512With3072BitKey"), missingOctetKeyCoordinate)
+    fun validRS512With8200BitKeyIsRejectedAsUnsupported() = assertUnsupported(runToken("validRS512With8200BitKey"), "RS512", "RSA")
 
     @Test
-    fun WillChangeInPhase1_validRS512With8192BitKeyCrashesOnTheMissingOctetKeyCoordinate() =
-        assertRejectedAsInvalidToken(runToken("validRS512With8192BitKey"), missingOctetKeyCoordinate)
+    fun WillChangeInPhase4_validMlDsa44IsRejectedAsUnsupported() = assertUnsupported(runToken("validMlDsa44"), "ML-DSA-44", "AKP")
 
     @Test
-    fun validRS512With8200BitKeyCrashesOnTheMissingOctetKeyCoordinate() =
-        assertRejectedAsInvalidToken(runToken("validRS512With8200BitKey"), missingOctetKeyCoordinate)
+    fun WillChangeInPhase4_validMlDsa65IsRejectedAsUnsupported() = assertUnsupported(runToken("validMlDsa65"), "ML-DSA-65", "AKP")
 
     @Test
-    fun WillChangeInPhase1_validRS256With3072BitKeyCrashesOnTheMissingOctetKeyCoordinate() =
-        assertRejectedAsInvalidToken(runToken("validRS256With3072BitKey"), missingOctetKeyCoordinate)
+    fun WillChangeInPhase4_validMlDsa87IsRejectedAsUnsupported() = assertUnsupported(runToken("validMlDsa87"), "ML-DSA-87", "AKP")
+
+    private fun runWithJwksBody(body: String): Outcome {
+        val http = StubHttpClient { body }
+        return try {
+            Outcome(TokenVerifier(fixtures.getString("customDomain"), http.client).verify(fixtures.getJSONObject("tokens").getJSONObject("validEdDSA").getString("token")), null, http.requestedUrls)
+        } catch (e: TokenVerificationException) {
+            Outcome(null, e, http.requestedUrls)
+        }
+    }
+
+    private val eddsaJwk = fixtures.getJSONObject("jwks").getJSONObject("jwksAllWithAlg").getJSONArray("keys").let { keys ->
+        (0 until keys.length()).map { keys.getJSONObject(it) }.single { it.getString("kid") == "ed-1" }
+    }
+
+    @Test
+    fun jwksEntriesThatAreNullNotObjectsOrHaveANonStringKidAreIgnored() =
+        assertAccepted(runWithJwksBody("""{"keys":[null,"not-a-key",{"kid":["ed-1"],"kty":"OKP"},$eddsaJwk]}"""))
+
+    @Test
+    fun matchingKeyWhoseDeclaredAlgDoesNotFitItsKeyTypeIsRejectedAsUnsupported() =
+        assertUnsupported(runWithJwksBody("""{"keys":[${JSONObject(eddsaJwk.toString()).put("alg", "RS512")}]}"""), "RS512", "OKP")
+
+    @Test
+    fun matchingKeyWithAnUnknownKeyTypeAndNoAlgIsRejectedAsUnsupported() =
+        assertUnsupported(runWithJwksBody("""{"keys":[{"kid":"ed-1","kty":"XYZ"}]}"""), null, "XYZ")
+
+    @Test
+    fun jwksBodyThatIsNotJsonIsRejectedAsUnauthorized() {
+        val outcome = runWithJwksBody("<html>")
+        assertEquals(null, outcome.claims?.toString())
+        assertEquals("Unauthorized: Invalid token", outcome.error!!.message)
+    }
 
     @Test
     fun everyFixtureTokenHasAPinnedOutcome() {

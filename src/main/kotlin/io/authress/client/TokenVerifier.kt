@@ -17,7 +17,26 @@ import io.authress.client.models.*
 /**
  * The token could not be trusted. The message never contains the token.
  */
-class TokenVerificationException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+open class TokenVerificationException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+
+/**
+ * The token was signed by a key whose algorithm this SDK version does not verify, so the caller must be treated as Unauthorized.
+ * Upgrading the SDK adds support for newer algorithms published in the Authress JWKS.
+ */
+class UnsupportedAlgorithmException(val algorithm: String?, keyType: String?) :
+    TokenVerificationException("Unauthorized: Unsupported algorithm '${algorithm ?: "(none)"}' for key type '${keyType ?: "(none)"}'")
+
+private val keyTypeOfSupportedAlgorithm = mapOf("EdDSA" to "OKP")
+
+/**
+ * The algorithm always comes from the JWK, the token header never selects it. A JWK without an alg uses the Authress default for its key type.
+ */
+internal fun resolveAlgorithm(jwk: Map<*, *>): String? {
+    (jwk["alg"] as? String)?.takeIf { it.isNotEmpty() }?.let { return it }
+    if (jwk["kty"] == "OKP" && jwk["crv"] == "Ed25519") return "EdDSA"
+    if (jwk["kty"] == "RSA") return "RS512"
+    return null
+}
 
 private val authressDomainPattern = Regex("^([a-z0-9-]+)[.][a-z0-9-]+[.]authress[.]io$")
 private val localDomainPattern = Regex("^(localhost|authress\\.localhost\\.localstack\\.cloud:4566$)")
@@ -112,11 +131,17 @@ public class TokenVerifier internal constructor(val issuer: kotlin.String?, priv
             else -> throw ClientException((response as ClientError<*>))
         }
 
-        val key = jwks.keys.find { k -> k["kid"] == keyId }
+        val key = jwks.keys.orEmpty().filterIsInstance<Map<*, *>>().find { k -> k["kid"] is String && k["kid"] == keyId }
             ?: throw TokenVerificationException("Unauthorized: Key Id is no longer valid")
 
+        val keyType = key["kty"] as? String
+        val algorithm = resolveAlgorithm(key)
+        if (keyTypeOfSupportedAlgorithm[algorithm] == null || keyTypeOfSupportedAlgorithm[algorithm] != keyType) {
+            throw UnsupportedAlgorithmException(algorithm, keyType)
+        }
+
         val signedJWT = SignedJWT.parse(authenticationToken)
-        val octetKey = OctetKeyPair.Builder(Curve.Ed25519, Base64URL(key["x"])).keyUse(KeyUse.SIGNATURE).keyID(keyId).build()
+        val octetKey = OctetKeyPair.Builder(Curve.Ed25519, Base64URL(key["x"] as? String)).keyUse(KeyUse.SIGNATURE).keyID(keyId).build()
         if (!signedJWT.verify(Ed25519Verifier(octetKey))) {
             throw TokenVerificationException("Unauthorized: Token signature is not valid")
         }
