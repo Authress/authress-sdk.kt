@@ -46,6 +46,7 @@ tasks.test {
 
 java {
     withJavadocJar()
+    withSourcesJar()
 }
 
 publishing {
@@ -57,6 +58,14 @@ publishing {
                 username = System.getenv("GITHUB_ACTOR")
                 password = System.getenv("GITHUB_TOKEN")
             }
+        }
+        /**
+         * Maven Central only accepts uploads through the Central Portal as a zipped bundle, so this local repository produces
+         * that bundle layout (signed artifacts plus checksums) without sending anything to Maven Central.
+         */
+        maven {
+            name = "MavenCentralBundle"
+            url = uri(layout.buildDirectory.dir("maven-central-bundle"))
         }
     }
     publications {
