@@ -128,8 +128,41 @@ internal class TokenVerifierPqcCharacterizationTest {
     fun validEdDSAIsAcceptedWhenTheMatchingJwkHasNonStringMembers() = assertAccepted(runToken("validEdDSAWithNonStringJwkMembers"))
 
     @Test
-    fun headerAlgDifferingFromTheJwkAlgIsRejectedBecauseTheEd25519VerifierRequiresAnEdDSAHeader() =
-        assertRejectedAsInvalidToken(runToken("headerAlgDiffersFromJwkAlg"), "com.nimbusds.jose.JOSEException: Ed25519Verifier requires alg=EdDSA in JWSHeader")
+    fun headerAlgDifferingFromTheJwkAlgIsRejected() =
+        assertRejected(runToken("headerAlgDiffersFromJwkAlg"), "Unauthorized: Token header alg does not match the key algorithm")
+
+    @Test
+    fun headerAlgRS256ForAnRS512KeyIsRejected() =
+        assertRejected(runToken("headerAlgRS256ForRS512Key"), "Unauthorized: Token header alg does not match the key algorithm")
+
+    @Test
+    fun validRS512With2048BitKeyIsAccepted() = assertAccepted(runToken("validRS512With2048BitKey"))
+
+    @Test
+    fun validRS512With4096BitKeyIsAccepted() = assertAccepted(runToken("validRS512With4096BitKey"))
+
+    @Test
+    fun validRS256With2048BitKeyIsAccepted() = assertAccepted(runToken("validRS256With2048BitKey"))
+
+    @Test
+    fun validRS512WhenJwkHasNoAlgIsAcceptedWithTheRsaDefault() = assertAccepted(runToken("validRS512WhenJwkHasNoAlg"))
+
+    @Test
+    fun validRS512With3072BitKeyIsAccepted() = assertAccepted(runToken("validRS512With3072BitKey"))
+
+    @Test
+    fun validRS512With8192BitKeyAtTheCeilingIsAccepted() = assertAccepted(runToken("validRS512With8192BitKey"))
+
+    @Test
+    fun validRS256With3072BitKeyIsAccepted() = assertAccepted(runToken("validRS256With3072BitKey"))
+
+    @Test
+    fun validRS512With1024BitKeyBelowTheFloorIsRejected() =
+        assertRejected(runToken("validRS512With1024BitKey"), "Unauthorized: RSA key size 1024 bits is outside 2048 to 8192")
+
+    @Test
+    fun validRS512With8200BitKeyAboveTheCeilingIsRejected() =
+        assertRejected(runToken("validRS512With8200BitKey"), "Unauthorized: RSA key size 8200 bits is outside 2048 to 8192")
 
     @Test
     fun validES256IsRejectedAsUnsupported() = assertUnsupported(runToken("validES256"), "ES256", "EC")
@@ -177,35 +210,6 @@ internal class TokenVerifierPqcCharacterizationTest {
         assertEquals("Unauthorized: Token signature is not valid", error.message)
     }
 
-    @Test
-    fun WillChangeInPhase2_validRS512With2048BitKeyIsRejectedAsUnsupported() = assertUnsupported(runToken("validRS512With2048BitKey"), "RS512", "RSA")
-
-    @Test
-    fun WillChangeInPhase2_validRS512With4096BitKeyIsRejectedAsUnsupported() = assertUnsupported(runToken("validRS512With4096BitKey"), "RS512", "RSA")
-
-    @Test
-    fun WillChangeInPhase2_validRS256With2048BitKeyIsRejectedAsUnsupported() = assertUnsupported(runToken("validRS256With2048BitKey"), "RS256", "RSA")
-
-    @Test
-    fun WillChangeInPhase2_validRS512WhenJwkHasNoAlgIsRejectedAsUnsupportedWithTheRsaDefault() = assertUnsupported(runToken("validRS512WhenJwkHasNoAlg"), "RS512", "RSA")
-
-    @Test
-    fun WillChangeInPhase2_headerAlgRS256ForAnRS512KeyIsRejectedAsUnsupported() = assertUnsupported(runToken("headerAlgRS256ForRS512Key"), "RS512", "RSA")
-
-    @Test
-    fun WillChangeInPhase2_validRS512With3072BitKeyIsRejectedAsUnsupported() = assertUnsupported(runToken("validRS512With3072BitKey"), "RS512", "RSA")
-
-    @Test
-    fun WillChangeInPhase2_validRS512With8192BitKeyIsRejectedAsUnsupported() = assertUnsupported(runToken("validRS512With8192BitKey"), "RS512", "RSA")
-
-    @Test
-    fun WillChangeInPhase2_validRS256With3072BitKeyIsRejectedAsUnsupported() = assertUnsupported(runToken("validRS256With3072BitKey"), "RS256", "RSA")
-
-    @Test
-    fun validRS512With1024BitKeyIsRejectedAsUnsupported() = assertUnsupported(runToken("validRS512With1024BitKey"), "RS512", "RSA")
-
-    @Test
-    fun validRS512With8200BitKeyIsRejectedAsUnsupported() = assertUnsupported(runToken("validRS512With8200BitKey"), "RS512", "RSA")
 
     @Test
     fun WillChangeInPhase4_validMlDsa44IsRejectedAsUnsupported() = assertUnsupported(runToken("validMlDsa44"), "ML-DSA-44", "AKP")

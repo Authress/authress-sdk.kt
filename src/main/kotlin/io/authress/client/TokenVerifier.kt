@@ -9,6 +9,7 @@ import okhttp3.OkHttpClient
 import com.nimbusds.jose.JWSVerifier
 import com.nimbusds.jose.crypto.ECDSAVerifier
 import com.nimbusds.jose.crypto.Ed25519Verifier
+import com.nimbusds.jose.crypto.RSASSAVerifier
 import com.nimbusds.jose.jwk.*
 import com.nimbusds.jwt.SignedJWT
 import com.nimbusds.jose.util.Base64URL
@@ -27,6 +28,9 @@ open class TokenVerificationException(message: String, cause: Throwable? = null)
  */
 class UnsupportedAlgorithmException(val algorithm: String?, keyType: String?) :
     TokenVerificationException("Unauthorized: Unsupported algorithm '${algorithm ?: "(none)"}' for key type '${keyType ?: "(none)"}'")
+
+private const val MINIMUM_RSA_MODULUS_BITS = 2048
+private const val MAXIMUM_RSA_MODULUS_BITS = 8192
 
 /**
  * The algorithm always comes from the JWK, the token header never selects it. A JWK without an alg uses the Authress default for its key type.
@@ -146,10 +150,21 @@ public class TokenVerifier internal constructor(val issuer: kotlin.String?, priv
                 Ed25519Verifier(OctetKeyPair.Builder(Curve.Ed25519, Base64URL(key["x"] as? String)).keyUse(KeyUse.SIGNATURE).keyID(keyId).build())
             (algorithm == "ES384" && keyType == "EC" && curve == "P-384") || (algorithm == "ES512" && keyType == "EC" && curve == "P-521") ->
                 ECDSAVerifier(ECKey.Builder(Curve.parse(curve), Base64URL(key["x"] as? String), Base64URL(key["y"] as? String)).keyID(keyId).build())
+            (algorithm == "RS256" || algorithm == "RS512") && keyType == "RSA" -> {
+                val rsaKey = RSAKey.Builder(Base64URL(key["n"] as? String), Base64URL(key["e"] as? String)).keyID(keyId).build()
+                if (rsaKey.size() < MINIMUM_RSA_MODULUS_BITS || rsaKey.size() > MAXIMUM_RSA_MODULUS_BITS) {
+                    throw TokenVerificationException("Unauthorized: RSA key size ${rsaKey.size()} bits is outside $MINIMUM_RSA_MODULUS_BITS to $MAXIMUM_RSA_MODULUS_BITS")
+                }
+                RSASSAVerifier(rsaKey)
+            }
             else -> throw UnsupportedAlgorithmException(algorithm, keyType)
         }
 
         val signedJWT = SignedJWT.parse(authenticationToken)
+        // RSASSAVerifier accepts any RS* header for the same key, so the JWK algorithm is enforced here rather than by the verifier.
+        if (signedJWT.header.algorithm.name != algorithm) {
+            throw TokenVerificationException("Unauthorized: Token header alg does not match the key algorithm")
+        }
         if (!signedJWT.verify(verifier)) {
             throw TokenVerificationException("Unauthorized: Token signature is not valid")
         }
