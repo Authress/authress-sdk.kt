@@ -158,13 +158,61 @@ internal class TokenVerifierPqcCharacterizationTest {
             "com.squareup.moshi.JsonDataException: Expected a string but was BOOLEAN at path \$.keys[0].ext"
         )
 
+    private val ecCoordinateIsNotAnEd25519PublicKey = "java.lang.IllegalArgumentException: Given public key's length is not 32."
+
+    @Test
+    fun WillChangeInPhase1_validES384CrashesBecauseTheP384CoordinateIsReadAsAnEd25519PublicKey() =
+        assertRejectedAsInvalidToken(runToken("validES384"), ecCoordinateIsNotAnEd25519PublicKey)
+
+    @Test
+    fun WillChangeInPhase1_validES512CrashesBecauseTheP521CoordinateIsReadAsAnEd25519PublicKey() =
+        assertRejectedAsInvalidToken(runToken("validES512"), ecCoordinateIsNotAnEd25519PublicKey)
+
+    @Test
+    fun WillChangeInPhase1_validES384WhenJwkHasNoAlgCrashesBecauseTheP384CoordinateIsReadAsAnEd25519PublicKey() =
+        assertRejectedAsInvalidToken(runToken("validES384WhenJwkHasNoAlg"), ecCoordinateIsNotAnEd25519PublicKey)
+
+    @Test
+    fun WillChangeInPhase1_validES512WhenJwkHasNoAlgCrashesBecauseTheP521CoordinateIsReadAsAnEd25519PublicKey() =
+        assertRejectedAsInvalidToken(runToken("validES512WhenJwkHasNoAlg"), ecCoordinateIsNotAnEd25519PublicKey)
+
+    @Test
+    fun WillChangeInPhase1_validMlDsa65CrashesOnTheMissingOctetKeyCoordinateOfTheAkpKey() =
+        assertRejectedAsInvalidToken(runToken("validMlDsa65"), missingOctetKeyCoordinate)
+
+    @Test
+    fun WillChangeInPhase1_validMlDsa87CrashesOnTheMissingOctetKeyCoordinateOfTheAkpKey() =
+        assertRejectedAsInvalidToken(runToken("validMlDsa87"), missingOctetKeyCoordinate)
+
+    @Test
+    fun validRS512With1024BitKeyCrashesOnTheMissingOctetKeyCoordinate() =
+        assertRejectedAsInvalidToken(runToken("validRS512With1024BitKey"), missingOctetKeyCoordinate)
+
+    @Test
+    fun WillChangeInPhase1_validRS512With3072BitKeyCrashesOnTheMissingOctetKeyCoordinate() =
+        assertRejectedAsInvalidToken(runToken("validRS512With3072BitKey"), missingOctetKeyCoordinate)
+
+    @Test
+    fun WillChangeInPhase1_validRS512With8192BitKeyCrashesOnTheMissingOctetKeyCoordinate() =
+        assertRejectedAsInvalidToken(runToken("validRS512With8192BitKey"), missingOctetKeyCoordinate)
+
+    @Test
+    fun validRS512With8200BitKeyCrashesOnTheMissingOctetKeyCoordinate() =
+        assertRejectedAsInvalidToken(runToken("validRS512With8200BitKey"), missingOctetKeyCoordinate)
+
+    @Test
+    fun WillChangeInPhase1_validRS256With3072BitKeyCrashesOnTheMissingOctetKeyCoordinate() =
+        assertRejectedAsInvalidToken(runToken("validRS256With3072BitKey"), missingOctetKeyCoordinate)
+
     @Test
     fun everyFixtureTokenHasAPinnedOutcome() {
         val pinned = setOf(
             "validEdDSA", "validEdDSAWhenJwkHasNoAlg", "validEdDSAWithAkpKeyInJwks", "validEdDSAWithUnknownKeyTypeInJwks",
             "unknownKid", "tamperedSignature", "tamperedPayload", "algNoneUnsigned", "wrongIssuer", "expired",
             "validRS512With2048BitKey", "validRS512With4096BitKey", "validRS256With2048BitKey", "validRS512WhenJwkHasNoAlg",
-            "headerAlgRS256ForRS512Key", "validES256", "headerAlgDiffersFromJwkAlg", "validMlDsa44", "validEdDSAWithNonStringJwkMembers"
+            "headerAlgRS256ForRS512Key", "validES256", "headerAlgDiffersFromJwkAlg", "validMlDsa44", "validEdDSAWithNonStringJwkMembers",
+            "validES384", "validES512", "validES384WhenJwkHasNoAlg", "validES512WhenJwkHasNoAlg", "validMlDsa65", "validMlDsa87",
+            "validRS512With1024BitKey", "validRS512With3072BitKey", "validRS512With8192BitKey", "validRS512With8200BitKey", "validRS256With3072BitKey"
         )
         val pinnedServiceClient = setOf("validEdDSA", "subDoesNotMatchIssuerClientId")
         assertEquals(pinned, fixtures.getJSONObject("tokens").keySet())
