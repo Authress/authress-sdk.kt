@@ -207,6 +207,10 @@ internal class TokenVerifierPqcCharacterizationTest {
         assertUnsupported(runWithJwksBody("""{"keys":[${JSONObject(eddsaJwk.toString()).put("alg", "RS512")}]}"""), "RS512", "OKP")
 
     @Test
+    fun matchingEdDsaKeyWithoutKtyIsStillAccepted() =
+        assertAccepted(runWithJwksBody("""{"keys":[${JSONObject(eddsaJwk.toString()).apply { remove("kty") }}]}"""))
+
+    @Test
     fun matchingKeyWithAnUnknownKeyTypeAndNoAlgIsRejectedAsUnsupported() =
         assertUnsupported(runWithJwksBody("""{"keys":[{"kid":"ed-1","kty":"XYZ"}]}"""), null, "XYZ")
 

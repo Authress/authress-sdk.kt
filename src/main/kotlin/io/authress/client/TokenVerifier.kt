@@ -136,7 +136,8 @@ public class TokenVerifier internal constructor(val issuer: kotlin.String?, priv
 
         val keyType = key["kty"] as? String
         val algorithm = resolveAlgorithm(key)
-        if (keyTypeOfSupportedAlgorithm[algorithm] == null || keyTypeOfSupportedAlgorithm[algorithm] != keyType) {
+        // Older SDK versions only read x, so a key without kty must keep verifying when its alg is supported.
+        if (keyTypeOfSupportedAlgorithm[algorithm] == null || (keyType != null && keyTypeOfSupportedAlgorithm[algorithm] != keyType)) {
             throw UnsupportedAlgorithmException(algorithm, keyType)
         }
 
