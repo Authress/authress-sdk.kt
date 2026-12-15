@@ -58,14 +58,6 @@ publishing {
                 password = System.getenv("GITHUB_TOKEN")
             }
         }
-        maven {
-            name = "OSSRH"
-            url = uri("https://s01.oss.sonatype.org/service/local/staging/deploy/maven2/")
-            credentials {
-                username = "WOM6P4pQ"
-                password = System.getenv("MAVEN_OSSRH_TOKEN")
-            }
-        }
     }
     publications {
         create<MavenPublication>("mavenJava") {
