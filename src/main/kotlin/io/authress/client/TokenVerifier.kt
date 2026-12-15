@@ -6,6 +6,8 @@ import java.net.URLEncoder
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
+import com.nimbusds.jose.JWSVerifier
+import com.nimbusds.jose.crypto.ECDSAVerifier
 import com.nimbusds.jose.crypto.Ed25519Verifier
 import com.nimbusds.jose.jwk.*
 import com.nimbusds.jwt.SignedJWT
@@ -26,8 +28,6 @@ open class TokenVerificationException(message: String, cause: Throwable? = null)
 class UnsupportedAlgorithmException(val algorithm: String?, keyType: String?) :
     TokenVerificationException("Unauthorized: Unsupported algorithm '${algorithm ?: "(none)"}' for key type '${keyType ?: "(none)"}'")
 
-private val keyTypeOfSupportedAlgorithm = mapOf("EdDSA" to "OKP")
-
 /**
  * The algorithm always comes from the JWK, the token header never selects it. A JWK without an alg uses the Authress default for its key type.
  */
@@ -35,6 +35,9 @@ internal fun resolveAlgorithm(jwk: Map<*, *>): String? {
     (jwk["alg"] as? String)?.takeIf { it.isNotEmpty() }?.let { return it }
     if (jwk["kty"] == "OKP" && jwk["crv"] == "Ed25519") return "EdDSA"
     if (jwk["kty"] == "RSA") return "RS512"
+    // P-256 has no default, ES256 is not verified.
+    if (jwk["kty"] == "EC" && jwk["crv"] == "P-384") return "ES384"
+    if (jwk["kty"] == "EC" && jwk["crv"] == "P-521") return "ES512"
     return null
 }
 
@@ -135,15 +138,19 @@ public class TokenVerifier internal constructor(val issuer: kotlin.String?, priv
             ?: throw TokenVerificationException("Unauthorized: Key Id is no longer valid")
 
         val keyType = key["kty"] as? String
+        val curve = key["crv"] as? String
         val algorithm = resolveAlgorithm(key)
-        // Older SDK versions only read x, so a key without kty must keep verifying when its alg is supported.
-        if (keyTypeOfSupportedAlgorithm[algorithm] == null || (keyType != null && keyTypeOfSupportedAlgorithm[algorithm] != keyType)) {
-            throw UnsupportedAlgorithmException(algorithm, keyType)
+        val verifier: JWSVerifier = when {
+            // Older SDK versions only read x, so an EdDSA key without kty must keep verifying.
+            algorithm == "EdDSA" && (keyType == null || keyType == "OKP") && (curve == null || curve == "Ed25519") ->
+                Ed25519Verifier(OctetKeyPair.Builder(Curve.Ed25519, Base64URL(key["x"] as? String)).keyUse(KeyUse.SIGNATURE).keyID(keyId).build())
+            (algorithm == "ES384" && keyType == "EC" && curve == "P-384") || (algorithm == "ES512" && keyType == "EC" && curve == "P-521") ->
+                ECDSAVerifier(ECKey.Builder(Curve.parse(curve), Base64URL(key["x"] as? String), Base64URL(key["y"] as? String)).keyID(keyId).build())
+            else -> throw UnsupportedAlgorithmException(algorithm, keyType)
         }
 
         val signedJWT = SignedJWT.parse(authenticationToken)
-        val octetKey = OctetKeyPair.Builder(Curve.Ed25519, Base64URL(key["x"] as? String)).keyUse(KeyUse.SIGNATURE).keyID(keyId).build()
-        if (!signedJWT.verify(Ed25519Verifier(octetKey))) {
+        if (!signedJWT.verify(verifier)) {
             throw TokenVerificationException("Unauthorized: Token signature is not valid")
         }
 

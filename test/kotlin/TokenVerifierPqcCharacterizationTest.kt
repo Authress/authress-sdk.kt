@@ -135,16 +135,47 @@ internal class TokenVerifierPqcCharacterizationTest {
     fun validES256IsRejectedAsUnsupported() = assertUnsupported(runToken("validES256"), "ES256", "EC")
 
     @Test
-    fun WillChangeInPhase1_validES384IsRejectedAsUnsupported() = assertUnsupported(runToken("validES384"), "ES384", "EC")
+    fun validES384IsAccepted() = assertAccepted(runToken("validES384"))
 
     @Test
-    fun WillChangeInPhase1_validES512IsRejectedAsUnsupported() = assertUnsupported(runToken("validES512"), "ES512", "EC")
+    fun validES512IsAccepted() = assertAccepted(runToken("validES512"))
 
     @Test
-    fun WillChangeInPhase1_validES384WhenJwkHasNoAlgIsRejectedAsUnsupported() = assertUnsupported(runToken("validES384WhenJwkHasNoAlg"), null, "EC")
+    fun validES384WhenJwkHasNoAlgIsAcceptedWithTheP384Default() = assertAccepted(runToken("validES384WhenJwkHasNoAlg"))
 
     @Test
-    fun WillChangeInPhase1_validES512WhenJwkHasNoAlgIsRejectedAsUnsupported() = assertUnsupported(runToken("validES512WhenJwkHasNoAlg"), null, "EC")
+    fun validES512WhenJwkHasNoAlgIsAcceptedWithTheP521Default() = assertAccepted(runToken("validES512WhenJwkHasNoAlg"))
+
+    private fun jwkOf(variant: String, kid: String) = fixtures.getJSONObject("jwks").getJSONObject(variant).getJSONArray("keys").let { keys ->
+        (0 until keys.length()).map { keys.getJSONObject(it) }.single { it.getString("kid") == kid }
+    }
+
+    private fun runTokenWithJwksBody(tokenName: String, body: String): Outcome {
+        val http = StubHttpClient { body }
+        return try {
+            Outcome(TokenVerifier(fixtures.getString("customDomain"), http.client).verify(fixtures.getJSONObject("tokens").getJSONObject(tokenName).getString("token")), null, http.requestedUrls)
+        } catch (e: TokenVerificationException) {
+            Outcome(null, e, http.requestedUrls)
+        }
+    }
+
+    @Test
+    fun ecKeyWhoseDeclaredAlgDoesNotMatchItsCurveIsRejectedAsUnsupported() =
+        assertUnsupported(runTokenWithJwksBody("validES384", """{"keys":[${JSONObject(jwkOf("jwksEcWithAlg", "es384-1").toString()).put("alg", "ES512")}]}"""), "ES512", "EC")
+
+    @Test
+    fun p256KeyWithoutAnAlgIsRejectedAsUnsupportedBecauseP256HasNoDefault() =
+        assertUnsupported(runTokenWithJwksBody("validES256", """{"keys":[${JSONObject(jwkOf("jwksAllWithAlg", "es256-1").toString()).apply { remove("alg") }}]}"""), null, "EC")
+
+    @Test
+    fun es384TokenWithATamperedSignatureIsRejected() {
+        val token = fixtures.getJSONObject("tokens").getJSONObject("validES384").getString("token")
+        val (header, body, signature) = token.split(".")
+        val tampered = "$header.$body.${if (signature[0] == 'A') 'B' else 'A'}${signature.substring(1)}"
+        val http = StubHttpClient { fixtures.getJSONObject("jwks").getJSONObject("jwksEcWithAlg").toString() }
+        val error = assertThrows(TokenVerificationException::class.java) { TokenVerifier(fixtures.getString("customDomain"), http.client).verify(tampered) }
+        assertEquals("Unauthorized: Token signature is not valid", error.message)
+    }
 
     @Test
     fun WillChangeInPhase2_validRS512With2048BitKeyIsRejectedAsUnsupported() = assertUnsupported(runToken("validRS512With2048BitKey"), "RS512", "RSA")
