@@ -144,7 +144,9 @@ class ServiceClientsApi(val apiClient: ApiClient) {
      */
     @Suppress("UNCHECKED_CAST")
     fun requestAccessKey(clientId: kotlin.String, clientAccessKey: ClientAccessKey? = null): ClientAccessKey {
-        val localVariableBody: kotlin.Any? = clientAccessKey
+        // The API rejects readOnly properties and a non-object body, and OkHttp cannot POST without a body, so an empty object stands in for "no body"
+        val localVariableBody: kotlin.Any = if (clientAccessKey?.publicKey == null && clientAccessKey?.algorithm == null) emptyMap<String, String>()
+            else ClientAccessKey(publicKey = clientAccessKey.publicKey, algorithm = clientAccessKey.algorithm)
         
         val localVariableConfig = RequestConfig(
                 RequestMethod.POST,
