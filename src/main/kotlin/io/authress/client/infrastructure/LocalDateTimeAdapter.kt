@@ -13,7 +13,8 @@ class LocalDateTimeAdapter {
 
     @FromJson
     fun fromJson(value: String): LocalDateTime {
-        return LocalDateTime.parse(value, DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+        // The API returns UTC date-times with a trailing Z, which ISO_LOCAL_DATE_TIME rejects
+        return LocalDateTime.parse(value, DateTimeFormatter.ISO_DATE_TIME)
     }
 
 }
