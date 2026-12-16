@@ -139,17 +139,19 @@ class ServiceClientsApi(val apiClient: ApiClient) {
      * Request a new access key.
      * Create a new access key for the client so that a service can authenticate with Authress as that client. Using the client will allow delegation of permission checking of users.
      * @param clientId The unique identifier of the client. 
+     * @param clientAccessKey Optional: upload your own public key and its algorithm; when omitted Authress generates an EdDSA key 
      * @return ClientAccessKey
      */
     @Suppress("UNCHECKED_CAST")
-    fun requestAccessKey(clientId: kotlin.String): ClientAccessKey {
+    fun requestAccessKey(clientId: kotlin.String, clientAccessKey: ClientAccessKey? = null): ClientAccessKey {
+        val localVariableBody: kotlin.Any? = clientAccessKey
         
         val localVariableConfig = RequestConfig(
                 RequestMethod.POST,
                 "/v1/clients/{clientId}/access-keys".replace("{" + "clientId" + "}", URLEncoder.encode(clientId, "UTF-8"))
         )
         val response = apiClient.request<ClientAccessKey>(
-                localVariableConfig
+                localVariableConfig, localVariableBody
         )
 
         return when (response.responseType) {
