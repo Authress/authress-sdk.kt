@@ -23,6 +23,7 @@ dependencies {
     implementation("org.json:json:20231013")
     implementation("com.google.crypto.tink:tink:1.12.0")
     implementation("com.nimbusds:nimbus-jose-jwt:9.37.3")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
     testImplementation("org.junit.jupiter:junit-jupiter:5.10.1")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.10.1")
 }

@@ -157,6 +157,8 @@ public class TokenVerifier internal constructor(val issuer: kotlin.String?, priv
                 }
                 RSASSAVerifier(rsaKey)
             }
+            algorithm in mlDsaParametersByAlgorithm && keyType == "AKP" ->
+                MlDsaVerifier(algorithm!!, Base64URL(key["pub"] as? String).decode())
             else -> throw UnsupportedAlgorithmException(algorithm, keyType)
         }
 

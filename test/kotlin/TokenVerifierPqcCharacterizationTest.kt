@@ -212,13 +212,41 @@ internal class TokenVerifierPqcCharacterizationTest {
 
 
     @Test
-    fun WillChangeInPhase4_validMlDsa44IsRejectedAsUnsupported() = assertUnsupported(runToken("validMlDsa44"), "ML-DSA-44", "AKP")
+    fun validMlDsa44IsAccepted() = assertAccepted(runToken("validMlDsa44"))
 
     @Test
-    fun WillChangeInPhase4_validMlDsa65IsRejectedAsUnsupported() = assertUnsupported(runToken("validMlDsa65"), "ML-DSA-65", "AKP")
+    fun validMlDsa65IsAccepted() = assertAccepted(runToken("validMlDsa65"))
 
     @Test
-    fun WillChangeInPhase4_validMlDsa87IsRejectedAsUnsupported() = assertUnsupported(runToken("validMlDsa87"), "ML-DSA-87", "AKP")
+    fun validMlDsa87IsAccepted() = assertAccepted(runToken("validMlDsa87"))
+
+    private fun tamperedSignatureOf(tokenName: String): String {
+        val (header, body, signature) = fixtures.getJSONObject("tokens").getJSONObject(tokenName).getString("token").split(".")
+        return "$header.$body.${if (signature[0] == 'A') 'B' else 'A'}${signature.substring(1)}"
+    }
+
+    @Test
+    fun mlDsaTokensWithAChangedSignatureAreRejected() {
+        listOf("validMlDsa44" to "jwksWithMlDsa44", "validMlDsa65" to "jwksWithMlDsa65", "validMlDsa87" to "jwksWithMlDsa87").forEach { (tokenName, jwksName) ->
+            val http = StubHttpClient { fixtures.getJSONObject("jwks").getJSONObject(jwksName).toString() }
+            val error = assertThrows(TokenVerificationException::class.java) { TokenVerifier(fixtures.getString("customDomain"), http.client).verify(tamperedSignatureOf(tokenName)) }
+            assertEquals("Unauthorized: Token signature is not valid", error.message, tokenName)
+        }
+    }
+
+    @Test
+    fun akpKeyWithoutAnAlgIsRejectedAsUnsupportedBecauseTheHeaderNeverChoosesTheParameterSet() {
+        listOf(Triple("validMlDsa44", "jwksWithMlDsa44", "mldsa44-1"), Triple("validMlDsa65", "jwksWithMlDsa65", "mldsa65-1"), Triple("validMlDsa87", "jwksWithMlDsa87", "mldsa87-1")).forEach { (tokenName, jwksName, kid) ->
+            assertUnsupported(runTokenWithJwksBody(tokenName, """{"keys":[${JSONObject(jwkOf(jwksName, kid).toString()).apply { remove("alg") }}]}"""), null, "AKP")
+        }
+    }
+
+    @Test
+    fun mlDsa65TokenIsRejectedWhenTheKeyWithItsKidIsPublishedAsMlDsa44() {
+        val key = JSONObject(jwkOf("jwksWithMlDsa65", "mldsa65-1").toString()).put("alg", "ML-DSA-44").put("pub", jwkOf("jwksWithMlDsa44", "mldsa44-1").getString("pub"))
+
+        assertRejected(runTokenWithJwksBody("validMlDsa65", """{"keys":[$key]}"""), "Unauthorized: Token header alg does not match the key algorithm")
+    }
 
     private fun runWithJwksBody(body: String): Outcome {
         val http = StubHttpClient { body }
