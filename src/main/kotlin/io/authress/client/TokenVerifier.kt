@@ -76,7 +76,11 @@ internal fun getAllowedIssuerOrigins(configuredIssuer: String): Set<String> {
 /**
  * Verifies Authress tokens against the keys published by the configured Authress custom domain.
  */
-public class TokenVerifier internal constructor(val issuer: kotlin.String?, private val httpClient: OkHttpClient) {
+public class TokenVerifier internal constructor(
+    val issuer: kotlin.String?,
+    private val httpClient: OkHttpClient,
+    private val keyCache: VerificationKeyCache<Map<*, *>> = VerificationKeyCache()
+) {
     constructor(issuer: kotlin.String?) : this(issuer, ApiClient.client)
 
     fun verify(authenticationToken: kotlin.String): JSONObject? {
@@ -87,6 +91,19 @@ public class TokenVerifier internal constructor(val issuer: kotlin.String?, priv
         } catch (e: Exception) {
             throw TokenVerificationException("Unauthorized: Invalid token", e)
         }
+    }
+
+    private fun fetchPublicKey(jwkKeyListBaseUrl: kotlin.String, keyId: kotlin.String): Map<*, *>? {
+        val request = RequestConfig(RequestMethod.GET, "/.well-known/openid-configuration/jwks", query = mapOf("kid" to listOf(keyId)))
+        val response = ApiClient(jwkKeyListBaseUrl, httpClient).request<Jwks>(request)
+        val jwks = when (response.responseType) {
+            ResponseType.Success -> (response as Success<*>).data as Jwks
+            ResponseType.ServerError -> throw ServerException((response as ServerError<*>))
+            // A deleted service client or a deleted account has no JWKS, which is the same answer as a key that does not exist.
+            ResponseType.ClientError -> if ((response as ClientError<*>).statusCode == 404) return null else throw ClientException(response)
+            else -> throw ClientException((response as ClientError<*>))
+        }
+        return jwks.keys.orEmpty().filterIsInstance<Map<*, *>>().find { k -> k["kid"] is String && k["kid"] == keyId }
     }
 
     private fun verifyToken(authenticationToken: kotlin.String): JSONObject {
@@ -128,17 +145,7 @@ public class TokenVerifier internal constructor(val issuer: kotlin.String?, priv
             throw TokenVerificationException("Unauthorized: Token is expired")
         }
 
-        val request = RequestConfig(RequestMethod.GET, "/.well-known/openid-configuration/jwks", query = mapOf("kid" to listOf(keyId)))
-        val response = ApiClient(jwkKeyListBaseUrl, httpClient).request<Jwks>(request)
-
-        val jwks = when (response.responseType) {
-            ResponseType.Success -> (response as Success<*>).data as Jwks
-            ResponseType.ServerError -> throw ServerException((response as ServerError<*>))
-            ResponseType.ClientError -> throw ClientException((response as ClientError<*>))
-            else -> throw ClientException((response as ClientError<*>))
-        }
-
-        val key = jwks.keys.orEmpty().filterIsInstance<Map<*, *>>().find { k -> k["kid"] is String && k["kid"] == keyId }
+        val key = keyCache.get("$jwkKeyListBaseUrl|$keyId") { fetchPublicKey(jwkKeyListBaseUrl, keyId) }
             ?: throw TokenVerificationException("Unauthorized: Key Id is no longer valid")
 
         val keyType = key["kty"] as? String
